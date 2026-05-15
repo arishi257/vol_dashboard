@@ -1,0 +1,2 @@
+[console_scripts]
+vol-dashboard = vol_dashboard.main:main
