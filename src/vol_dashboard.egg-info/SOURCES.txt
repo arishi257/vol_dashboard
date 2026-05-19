@@ -14,8 +14,10 @@ src/vol_dashboard.egg-info/entry_points.txt
 src/vol_dashboard.egg-info/requires.txt
 src/vol_dashboard.egg-info/top_level.txt
 src/vol_dashboard/market/__init__.py
+src/vol_dashboard/market/spot.py
 src/vol_dashboard/market/stream.py
 src/vol_dashboard/services/__init__.py
 src/vol_dashboard/services/sessions.py
+src/vol_dashboard/services/snapshots.py
 src/vol_dashboard/ui/__init__.py
 src/vol_dashboard/ui/app.py
