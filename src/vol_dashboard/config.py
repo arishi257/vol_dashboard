@@ -41,7 +41,11 @@ def build_expiry_config(underlying: str, expiry, workbook_path: Path):
     return replace(
         config,
         api=build_api_config_from_env(),
-        market=replace(config.market, full_days=full_days, holidays_file=workbook_path),
+        market=replace(
+            config.market,
+            full_days=full_days,
+            holidays_file=workbook_path,
+        ),
         model=replace(
             config.model,
             initial_a=model_params["a"],
@@ -51,4 +55,3 @@ def build_expiry_config(underlying: str, expiry, workbook_path: Path):
             initial_floorr=model_params["floorR"],
         ),
     )
-

@@ -6,9 +6,68 @@ from pathlib import Path
 from vol_dashboard import compat  # noqa: F401
 from fit_sensex.market.instruments import build_option_chain, fetch_instruments
 from fit_sensex.market.kite_stream import MarketDataStore
+from fit_sensex.models import AnalyticsRow, LatestQuote
 from fit_sensex.services.analytics import AnalyticsEngine
 from vol_dashboard.config import build_expiry_config
 from vol_dashboard.models import ExpirySession, ExpirySpec
+
+
+SYNTHETIC_SEARCH_EACH_SIDE = 3
+
+
+class NearestStrikeAnalyticsEngine(AnalyticsEngine):
+    def _synthetic_quotes(
+        self,
+        latest_values: dict[int, LatestQuote],
+        funding_factor: float,
+    ) -> tuple[float | None, float | None, list[AnalyticsRow]]:
+        best_bid = None
+        best_ask = None
+        rows: list[AnalyticsRow] = []
+        synthetic_search_strikes = nearest_strikes_around_anchor(
+            sorted(latest_values),
+            self.user_value,
+            SYNTHETIC_SEARCH_EACH_SIDE,
+        )
+
+        for strike, quote in latest_values.items():
+            synth_bid = (
+                strike
+                + (quote.ce_bid - quote.pe_ask) * funding_factor
+                - self.market_config.brokerage_rate * (quote.ce_bid + quote.pe_ask)
+            )
+            synth_ask = (
+                strike
+                + (quote.ce_ask - quote.pe_bid) * funding_factor
+                + self.market_config.brokerage_rate * (quote.ce_ask + quote.pe_bid)
+            )
+
+            if strike in synthetic_search_strikes:
+                best_bid = synth_bid if best_bid is None else max(best_bid, synth_bid)
+                best_ask = synth_ask if best_ask is None else min(best_ask, synth_ask)
+
+            rows.append(
+                AnalyticsRow(
+                    strike=strike,
+                    ce_bid=quote.ce_bid,
+                    ce_ask=quote.ce_ask,
+                    pe_bid=quote.pe_bid,
+                    pe_ask=quote.pe_ask,
+                )
+            )
+
+        return best_bid, best_ask, rows
+
+
+def nearest_strikes_around_anchor(
+    strikes: list[int],
+    anchor: int,
+    each_side: int,
+) -> set[int]:
+    lower = [strike for strike in strikes if strike < anchor][-each_side:]
+    upper = [strike for strike in strikes if strike > anchor][:each_side]
+    exact = [strike for strike in strikes if strike == anchor]
+    return set(lower + exact + upper)
 
 
 def build_sessions(specs: list[ExpirySpec], workbook_path: Path) -> list[ExpirySession]:
@@ -50,7 +109,7 @@ def build_sessions(specs: list[ExpirySpec], workbook_path: Path) -> list[ExpiryS
                 config=config,
                 chain=chain,
                 store=store,
-                analytics=AnalyticsEngine(config.market, config.model),
+                analytics=NearestStrikeAnalyticsEngine(config.market, config.model),
                 tokens=tokens,
             )
         )
@@ -75,4 +134,3 @@ def _validate_unique_tokens(sessions: list[ExpirySession]) -> None:
             f"Duplicate instrument token {sample[0]} found across "
             f"{', '.join(sorted(set(sample[1])))}."
         )
-

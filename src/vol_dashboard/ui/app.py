@@ -67,7 +67,9 @@ class VolDashboardApp:
         for session in self.sessions:
             frame = tk.Frame(self.notebook)
             self.notebook.add(frame, text=session.spec.tab_name)
-            self.tabs.append(ExpiryTab(frame, session, self.locked_skews))
+            self.tabs.append(
+                ExpiryTab(frame, session, self.locked_skews, self.spot_store)
+            )
 
     def _build_overview(self, parent: tk.Frame) -> None:
         columns = [
@@ -586,10 +588,12 @@ class ExpiryTab:
         parent: tk.Frame,
         session: ExpirySession,
         locked_skews: dict[str, float],
+        spot_store: SpotStore | None = None,
     ) -> None:
         self.parent = parent
         self.session = session
         self.locked_skews = locked_skews
+        self.spot_store = spot_store
         self.latest_result: AnalyticsResult | None = None
         self.bg = SENSEX_BG if session.spec.underlying == "SENSEX" else None
         self.panel_bg = SENSEX_PANEL_BG if session.spec.underlying == "SENSEX" else None
@@ -656,6 +660,7 @@ class ExpiryTab:
             [
                 "Best Synthetic Bid",
                 "Best Synthetic Ask",
+                "Spread",
                 "Universal Synthetic Mid",
                 "Universal Spot",
                 "ATM Vol",
@@ -703,6 +708,7 @@ class ExpiryTab:
         self.status_label.pack(fill="x")
 
     def refresh(self) -> AnalyticsResult | None:
+        self._anchor_synthetic_search_to_spot()
         result = self.session.analytics.calculate(self.session.store.snapshot())
         if result is None:
             self.status_label.config(
@@ -726,6 +732,15 @@ class ExpiryTab:
             text=f"Live strikes: {len(result.rows)} | "
             f"Last universal mid: {format_cash(result.universal_mid)}"
         )
+
+    def _anchor_synthetic_search_to_spot(self) -> None:
+        if self.spot_store is None:
+            return
+        spot = self.spot_store.snapshot().get(self.session.spec.underlying)
+        if spot is None:
+            return
+        round_base = self.session.config.market.strike_round_base
+        self.session.analytics.user_value = round(spot / round_base) * round_base
 
     def _render_rows(self, result: AnalyticsResult) -> None:
         for item in self.tree.get_children():
@@ -790,6 +805,7 @@ class ExpiryTab:
 
         self._set_market("Best Synthetic Bid", format_cash(result.best_bid))
         self._set_market("Best Synthetic Ask", format_cash(result.best_ask))
+        self._set_market("Spread", format_cash(result.best_ask - result.best_bid))
         self._set_market("Universal Synthetic Mid", format_cash(result.universal_mid))
         self._set_market("Universal Spot", format_cash(result.universal_spot))
         self._set_market("ATM Vol", round(result.atm_vol * 100, 2))
